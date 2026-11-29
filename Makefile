@@ -9,9 +9,11 @@ NDK_HOME ?= $(ANDROID_NDK_HOME)
 CARGO_NDK_VERSION := 4.1.2
 
 CARGO_HOME ?= $(HOME)/.cargo
-ANDROID_RUSTFLAGS := $(RUSTFLAGS) \
+BUILD_RUSTFLAGS := $(strip $(RUSTFLAGS) \
 	--remap-path-prefix=$(CURDIR)=/ooniprobe-rs \
-	--remap-path-prefix=$(CARGO_HOME)=/cargo
+	--remap-path-prefix=$(CARGO_HOME)=/cargo)
+
+CARGO := RUSTFLAGS="$(BUILD_RUSTFLAGS)" cargo
 
 ANDROID_TARGETS := \
 	aarch64-linux-android \
@@ -37,7 +39,7 @@ android-tools:
 
 .PHONY: android-so
 android-so: android-targets android-tools
-	ANDROID_NDK_HOME=$(NDK_HOME) RUSTFLAGS="$(strip $(ANDROID_RUSTFLAGS))" cargo ndk \
+	ANDROID_NDK_HOME=$(NDK_HOME) $(CARGO) ndk \
 		-t armeabi-v7a \
 		-t arm64-v8a \
 		-t x86 \
@@ -48,7 +50,7 @@ android-so: android-targets android-tools
 .PHONY: bindings
 bindings:
 	mkdir -p $(BINDINGS_DIR)
-	cargo run -p uniffi-bindgen --locked -- \
+	$(CARGO) run -p uniffi-bindgen --locked -- \
 		generate $(UDL) \
 		--language kotlin \
 		--out-dir $(BINDINGS_DIR)
@@ -82,17 +84,17 @@ ios-targets:
 ios-libs: ios-targets
 	SDKROOT=$(IPHONEOS_SDK) \
 	IPHONEOS_DEPLOYMENT_TARGET=$(MIN_IOS_VERSION) \
-	cargo build -p $(CRATE) --target aarch64-apple-ios --release --locked
+	$(CARGO) build -p $(CRATE) --target aarch64-apple-ios --release --locked
 
 	SDKROOT=$(IPHONESIMULATOR_SDK) \
 	IPHONEOS_DEPLOYMENT_TARGET=$(MIN_IOS_VERSION) \
 	BINDGEN_EXTRA_CLANG_ARGS="-target arm64-apple-ios$(MIN_IOS_VERSION)-simulator" \
-	cargo build -p $(CRATE) --target aarch64-apple-ios-sim --release --locked
+	$(CARGO) build -p $(CRATE) --target aarch64-apple-ios-sim --release --locked
 
 	SDKROOT=$(IPHONESIMULATOR_SDK) \
 	IPHONEOS_DEPLOYMENT_TARGET=$(MIN_IOS_VERSION) \
 	BINDGEN_EXTRA_CLANG_ARGS="-target x86_64-apple-ios$(MIN_IOS_VERSION)-simulator" \
-	cargo build -p $(CRATE) --target x86_64-apple-ios --release --locked
+	$(CARGO) build -p $(CRATE) --target x86_64-apple-ios --release --locked
 
 .PHONY: ios-universal-sim
 ios-universal-sim: ios-libs
@@ -105,7 +107,7 @@ ios-universal-sim: ios-libs
 .PHONY: ios-bindings
 ios-bindings:
 	@mkdir -p $(SWIFT_DIR)
-	cargo run -p uniffi-bindgen --locked -- \
+	$(CARGO) run -p uniffi-bindgen --locked -- \
 		generate $(UDL) \
 		--language swift \
 		--out-dir $(SWIFT_DIR)
@@ -146,7 +148,7 @@ clean-desktop:
 .PHONY: desktop-bindings
 desktop-bindings:
 	@mkdir -p $(DESKTOP_BINDINGS_DIR)
-	cargo run -p uniffi-bindgen --locked -- \
+	$(CARGO) run -p uniffi-bindgen --locked -- \
 		generate $(UDL) \
 		--language kotlin \
 		--out-dir $(DESKTOP_BINDINGS_DIR)
@@ -154,12 +156,12 @@ desktop-bindings:
 .PHONY: linux/x86_64
 linux/x86_64:
 	rustup target add x86_64-unknown-linux-gnu
-	cargo build -p $(CRATE) --target x86_64-unknown-linux-gnu --release --locked
+	$(CARGO) build -p $(CRATE) --target x86_64-unknown-linux-gnu --release --locked
 
 .PHONY: linux/aarch64
 linux/aarch64:
 	rustup target add aarch64-unknown-linux-gnu
-	cargo build -p $(CRATE) --target aarch64-unknown-linux-gnu --release --locked
+	$(CARGO) build -p $(CRATE) --target aarch64-unknown-linux-gnu --release --locked
 
 .PHONY: desktop-linux
 desktop-linux:
@@ -179,8 +181,8 @@ macos-targets:
 
 .PHONY: macos-libs
 macos-libs: macos-targets
-	cargo build -p $(CRATE) --target aarch64-apple-darwin --release --locked
-	cargo build -p $(CRATE) --target x86_64-apple-darwin --release --locked	
+	$(CARGO) build -p $(CRATE) --target aarch64-apple-darwin --release --locked
+	$(CARGO) build -p $(CRATE) --target x86_64-apple-darwin --release --locked	
 
 .PHONY: desktop-macos
 desktop-macos: macos-libs
@@ -195,7 +197,7 @@ desktop-macos: macos-libs
 .PHONY: windows
 windows:
 	rustup target add x86_64-pc-windows-gnu
-	cargo build -p $(CRATE) --target x86_64-pc-windows-gnu --release --locked
+	$(CARGO) build -p $(CRATE) --target x86_64-pc-windows-gnu --release --locked
 
 .PHONY: desktop-windows
 desktop-windows: windows
@@ -224,7 +226,7 @@ MACOS_TRIPLE_aarch64 := aarch64-apple-darwin
 .PHONY: ffi-header
 ffi-header:
 	@mkdir -p $(STATICLIB_DIR)/include	
-	cargo run -p cbindgen-gen --locked -- \
+	$(CARGO) run -p cbindgen-gen --locked -- \
 		--config $(CRATE)/cbindgen.toml \
 		--lang c \
 		--output $(HEADER) \
@@ -232,21 +234,21 @@ ffi-header:
 
 staticlib-linux-%:
 	rustup target add $(LINUX_TRIPLE_$*)
-	cargo build -p $(CRATE) --target $(LINUX_TRIPLE_$*) --release --locked
+	$(CARGO) build -p $(CRATE) --target $(LINUX_TRIPLE_$*) --release --locked
 	@mkdir -p $(STATICLIB_DIR)/linux/$*
 	cp target/$(LINUX_TRIPLE_$*)/release/libpassport.a $(STATICLIB_DIR)/linux/$*/
 	$(MAKE) ffi-header
 
 staticlib-windows-%:
 	rustup target add $(WINDOWS_TRIPLE_$*)
-	cargo build -p $(CRATE) --target $(WINDOWS_TRIPLE_$*) --release --locked
+	$(CARGO) build -p $(CRATE) --target $(WINDOWS_TRIPLE_$*) --release --locked
 	@mkdir -p $(STATICLIB_DIR)/windows/$*
 	cp target/$(WINDOWS_TRIPLE_$*)/release/libpassport.a $(STATICLIB_DIR)/windows/$*/
 	$(MAKE) ffi-header
 
 staticlib-macos-%:
 	rustup target add $(MACOS_TRIPLE_$*)
-	cargo build -p $(CRATE) --target $(MACOS_TRIPLE_$*) --release --locked
+	$(CARGO) build -p $(CRATE) --target $(MACOS_TRIPLE_$*) --release --locked
 	@mkdir -p $(STATICLIB_DIR)/macos/$*
 	cp target/$(MACOS_TRIPLE_$*)/release/libpassport.a $(STATICLIB_DIR)/macos/$*/
 	$(MAKE) ffi-header
