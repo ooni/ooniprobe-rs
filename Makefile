@@ -6,45 +6,13 @@ BINDINGS_DIR := $(ANDROID_MODULE)/src/main/java
 
 NDK_HOME ?= $(ANDROID_NDK_HOME)
 
+CARGO_NDK_VERSION := 4.1.2
+
 ANDROID_TARGETS := \
 	aarch64-linux-android \
 	armv7-linux-androideabi \
 	i686-linux-android \
 	x86_64-linux-android
-
-XCFRAMEWORK_DIR := ios/passport.xcframework
-SWIFT_DIR := ios/Sources/Passport
-
-IPHONEOS_SDK = $(shell xcrun --sdk iphoneos --show-sdk-path)
-IPHONESIMULATOR_SDK = $(shell xcrun --sdk iphonesimulator --show-sdk-path)
-MIN_IOS_VERSION := 13.0
-
-IOS_TARGETS := \
-	aarch64-apple-ios \
-	aarch64-apple-ios-sim \
-	x86_64-apple-ios
-
-DESKTOP_DIR := desktop
-DESKTOP_RESOURCES := $(DESKTOP_DIR)/src/main/resources
-DESKTOP_BINDINGS_DIR := $(DESKTOP_DIR)/src/main/kotlin
-
-MACOS_TARGETS := \
-	aarch64-apple-darwin \
-	x86_64-apple-darwin
-
-STATICLIB_DIR := target/lib
-HEADER := $(STATICLIB_DIR)/include/ooniprobe_userauth.h
-
-LINUX_TRIPLE_x86_64  := x86_64-unknown-linux-gnu
-LINUX_TRIPLE_aarch64 := aarch64-unknown-linux-gnu
-LINUX_TRIPLE_arm     := arm-unknown-linux-gnueabihf
-LINUX_TRIPLE_x86     := i686-unknown-linux-gnu
-
-WINDOWS_TRIPLE_x86_64 := x86_64-pc-windows-gnu
-WINDOWS_TRIPLE_x86    := i686-pc-windows-gnu
-
-MACOS_TRIPLE_x86_64  := x86_64-apple-darwin
-MACOS_TRIPLE_aarch64 := aarch64-apple-darwin
 
 .PHONY: clean-android
 clean-android:
@@ -58,8 +26,12 @@ android-targets:
 		rustup target add $$t; \
 	done
 
+.PHONY: android-tools
+android-tools:
+	cargo install cargo-ndk --version $(CARGO_NDK_VERSION) --locked
+
 .PHONY: android-so
-android-so: android-targets
+android-so: android-targets android-tools
 	ANDROID_NDK_HOME=$(NDK_HOME) cargo ndk \
 		-t armeabi-v7a \
 		-t arm64-v8a \
@@ -82,6 +54,18 @@ aar:
 
 .PHONY: android
 android: android-so bindings aar
+
+XCFRAMEWORK_DIR := ios/passport.xcframework
+SWIFT_DIR := ios/Sources/Passport
+
+IPHONEOS_SDK = $(shell xcrun --sdk iphoneos --show-sdk-path)
+IPHONESIMULATOR_SDK = $(shell xcrun --sdk iphonesimulator --show-sdk-path)
+MIN_IOS_VERSION := 13.0
+
+IOS_TARGETS := \
+	aarch64-apple-ios \
+	aarch64-apple-ios-sim \
+	x86_64-apple-ios
 
 .PHONY: ios-targets
 ios-targets:
@@ -139,6 +123,14 @@ ios-swift-package: ios-xcframework
 
 .PHONY: ios
 ios: ios-swift-package
+
+DESKTOP_DIR := desktop
+DESKTOP_RESOURCES := $(DESKTOP_DIR)/src/main/resources
+DESKTOP_BINDINGS_DIR := $(DESKTOP_DIR)/src/main/kotlin
+
+MACOS_TARGETS := \
+	aarch64-apple-darwin \
+	x86_64-apple-darwin
 
 .PHONY: clean-desktop
 clean-desktop:
@@ -209,6 +201,20 @@ desktop-windows: windows
 .PHONY: desktop-jar
 desktop-jar: desktop-bindings
 	cd $(DESKTOP_DIR) && ./gradlew jar -PosName=$(OS_NAME)
+
+STATICLIB_DIR := target/lib
+HEADER := $(STATICLIB_DIR)/include/ooniprobe_userauth.h
+
+LINUX_TRIPLE_x86_64  := x86_64-unknown-linux-gnu
+LINUX_TRIPLE_aarch64 := aarch64-unknown-linux-gnu
+LINUX_TRIPLE_arm     := arm-unknown-linux-gnueabihf
+LINUX_TRIPLE_x86     := i686-unknown-linux-gnu
+
+WINDOWS_TRIPLE_x86_64 := x86_64-pc-windows-gnu
+WINDOWS_TRIPLE_x86    := i686-pc-windows-gnu
+
+MACOS_TRIPLE_x86_64  := x86_64-apple-darwin
+MACOS_TRIPLE_aarch64 := aarch64-apple-darwin
 
 .PHONY: ffi-header
 ffi-header:

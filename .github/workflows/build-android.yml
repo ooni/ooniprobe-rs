@@ -22,8 +22,8 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        run: rustup toolchain install
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -34,10 +34,6 @@ jobs:
         run: |
           sdkmanager "ndk;27.0.12077973"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> $GITHUB_ENV
-
-      - name: Install cargo-ndk
-        run: |
-          cargo install cargo-ndk --locked
 
       - name: Build for Android
         run: make android

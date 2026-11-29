@@ -17,9 +17,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - run: rustup update stable
+        run: rustup toolchain install
 
       - name: Build echo test helper
         run: cargo build --release --bin ooechohelpd
