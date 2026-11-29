@@ -17,10 +17,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Setup Rust toolchain
-        run: rustup update stable
+        run: rustup toolchain install
 
       - name: Install cross-compilation toolchain
         run: |
@@ -159,9 +156,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - run: rustup update stable
+        run: rustup toolchain install
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -251,9 +246,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - run: rustup update stable
+        run: rustup toolchain install
 
       - name: Setup Java
         uses: actions/setup-java@v5

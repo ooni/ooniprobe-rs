@@ -42,11 +42,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust-target }}
-
-      - run: rustup update stable
+        run: rustup toolchain install
 
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build ${{ matrix.packages }}
@@ -87,11 +83,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust-target }}
-
-      - run: rustup update stable
+        run: rustup toolchain install
 
       - name: Build ${{ matrix.arch }} bundle
         run: make staticlib-macos-${{ matrix.arch }}
@@ -123,11 +115,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust-target }}
-
-      - run: rustup update stable
+        run: rustup toolchain install
 
       - name: Setup MSYS2
         uses: msys2/setup-msys2@v2
