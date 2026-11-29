@@ -1,5 +1,5 @@
 plugins {
-    kotlin("jvm") version "1.9.0"
+    kotlin("jvm") version "2.4.21"
 }
 
 group = "org.ooni"
@@ -11,7 +11,6 @@ repositories {
 
 dependencies {
     implementation("net.java.dev.jna:jna:5.14.0")
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.0")
 }
 
 tasks.jar {
