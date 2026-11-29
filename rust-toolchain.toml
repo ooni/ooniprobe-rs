@@ -1,0 +1,3 @@
+# Pins the Rust toolchain for every build in this repo.
+[toolchain]
+channel = "1.100.1"
