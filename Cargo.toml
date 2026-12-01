@@ -21,16 +21,13 @@ bincode = "1"
 thiserror = "2.0.12"
 serde = { version = "1.0.216", features = ["serde_derive"] }
 serde_json = "1.0.133"
-serde_derive = "1.0"
 tokio = { version = "1.42.0", features = ["full"] }
 url = "2.5.4"
 bytes = "1.9.0"
 http-body-util = "0.1.2"
 http = "1.2.0"
 pin-project = "1"
-jni = "0.21.1"
 hyper-util = { version = "0.1.10", features = ["http1", "http2", "tokio"] }
-hyper = { version = "1.5.2", features = ["client"] }
 wreq = { version = "6.0.0-rc.28", features = ["webpki-roots", "query", "socks"] }
 wreq-util = "3.0.0-rc.10"
 webpki-root-certs = "1.0.6"
@@ -40,7 +37,6 @@ base64 = "0.22.1"
 mime = "0.3.17"
 encoding_rs = "0.8.35"
 hex = "0.4.3"
-time = { version = "0.3", features = ["std"] }
 cmz = { version = "0.4.1" }
 curve25519-dalek = { version = "5", features = ["digest", "group", "rand_core", "serde"] }
 sha2 = "0.11"
