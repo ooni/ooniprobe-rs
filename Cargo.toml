@@ -15,7 +15,7 @@ edition = "2021"
 [workspace.dependencies]
 ooniprobe-experiments = { version = "0.1.0", path = "./ooniprobe-experiments" }
 ooniprobe-services = { version = "0.1.0", path = "./ooniprobe-services" }
-ooniauth-core = { git = "https://github.com/ooni/userauth", rev = "9fe8a0d08b71d8cb5140b758a0578b9249d67104" }
+ooniauth-core = { git = "https://github.com/ooni/userauth", rev = "9fe8a0d" }
 rand = "0.10"
 bincode = "1"
 thiserror = "2.0.12"
