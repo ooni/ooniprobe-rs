@@ -392,4 +392,52 @@ mod tests {
         let result = build_header_map(vec![kv("X-Bad", "line1\nline2")]);
         assert!(result.is_err(), "invalid header value should error");
     }
+
+    #[test]
+    fn http_response_from_response_keeps_text_fields() {
+        let resp = HttpResponse::from(Response {
+            status_code: 201,
+            version: "HTTP/1.1".to_string(),
+            headers_list_text: vec![
+                ("content-type".to_string(), "text/plain".to_string()),
+                ("x-a".to_string(), "1".to_string()),
+            ],
+            headers_list_b64_bytes: vec![],
+            body_text: Some("hello".to_string()),
+            body_b64_bytes: None,
+        });
+
+        assert_eq!(resp.status_code, 201);
+        assert_eq!(resp.version, "HTTP/1.1");
+        assert_eq!(
+            resp.headers_list_text,
+            vec![
+                vec!["content-type".to_string(), "text/plain".to_string()],
+                vec!["x-a".to_string(), "1".to_string()],
+            ]
+        );
+        assert!(resp.headers_list_b64_bytes.is_empty());
+        assert_eq!(resp.body_text.as_deref(), Some("hello"));
+        assert!(resp.body_b64_bytes.is_none());
+    }
+
+    #[test]
+    fn http_response_from_response_keeps_binary_fields() {
+        let resp = HttpResponse::from(Response {
+            status_code: 200,
+            version: "HTTP/2.0".to_string(),
+            headers_list_text: vec![],
+            headers_list_b64_bytes: vec![("x-bin".to_string(), "/w==".to_string())],
+            body_text: None,
+            body_b64_bytes: Some("AP8=".to_string()),
+        });
+
+        assert!(resp.headers_list_text.is_empty());
+        assert_eq!(
+            resp.headers_list_b64_bytes,
+            vec![vec!["x-bin".to_string(), "/w==".to_string()]]
+        );
+        assert!(resp.body_text.is_none());
+        assert_eq!(resp.body_b64_bytes.as_deref(), Some("AP8="));
+    }
 }
