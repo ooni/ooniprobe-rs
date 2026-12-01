@@ -3,7 +3,7 @@ use std::ops::Range;
 use base64::prelude::BASE64_STANDARD;
 use base64::Engine;
 use bincode;
-use cmz::cmz_group_init;
+use cmz::cmz_group_init_with;
 use curve25519_dalek::ristretto::RistrettoPoint as G;
 use ooniauth_core::{
     registration::UserAuthCredential,
@@ -97,13 +97,18 @@ fn b64_decode(s: &str) -> Result<Vec<u8>, OoniError> {
     BASE64_STANDARD.decode(s).map_err(Into::into)
 }
 
+fn init_cmz() {
+    cmz_group_init_with(|| G::hash_from_bytes::<Sha512>(b"CMZ Generator A"));
+}
+
 fn decode_public_params(public_params: &str) -> Result<PublicParameters, OoniError> {
-    cmz_group_init(G::hash_from_bytes::<Sha512>(b"CMZ Generator A"));
+    init_cmz();
     let raw = b64_decode(public_params)?;
     bincode::deserialize(&raw).map_err(Into::into)
 }
 
 fn decode_credential(credential: &str) -> Result<UserAuthCredential, OoniError> {
+    init_cmz();
     let cred_bytes = b64_decode(credential)?;
     bincode::deserialize(&cred_bytes).map_err(Into::into)
 }
@@ -148,7 +153,7 @@ pub fn userauth_register(
     let mut user_state = ooniauth_core::UserState::new(pp);
 
     // prepare registration request
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let (reg_request, reg_state) = user_state.request(&mut rng)?;
     let raw_bytes = reg_request.as_bytes();
     let request_payload = b64_encode(&raw_bytes);
@@ -230,7 +235,7 @@ pub fn userauth_submit(
             let measurement_hash = submit_measurement_hash(content.as_bytes());
 
             // Create submit request
-            let mut rng = rand::thread_rng();
+            let mut rng = rand::rng();
             let ((submit_request, submit_state), probe_id) = user_state.submit_request(
                 &mut rng,
                 probe_cc.clone(),

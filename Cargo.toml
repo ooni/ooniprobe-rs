@@ -15,8 +15,8 @@ edition = "2021"
 [workspace.dependencies]
 ooniprobe-experiments = { version = "0.1.0", path = "./ooniprobe-experiments" }
 ooniprobe-services = { version = "0.1.0", path = "./ooniprobe-services" }
-ooniauth-core = { git = "https://github.com/ooni/userauth" }
-rand = "0.8.5"
+ooniauth-core = { git = "https://github.com/ooni/userauth", rev = "9fe8a0d08b71d8cb5140b758a0578b9249d67104" }
+rand = "0.10"
 bincode = "1"
 thiserror = "2.0.12"
 serde = { version = "1.0.216", features = ["serde_derive"] }
@@ -41,6 +41,6 @@ mime = "0.3.17"
 encoding_rs = "0.8.35"
 hex = "0.4.3"
 time = { version = "0.3", features = ["std"] }
-cmz = { version = "0.2" }
-curve25519-dalek = { version = "4", features = ["digest", "group", "rand_core", "serde"] }
-sha2 = "0.10.9"
+cmz = { version = "0.4.1" }
+curve25519-dalek = { version = "5", features = ["digest", "group", "rand_core", "serde"] }
+sha2 = "0.11"
