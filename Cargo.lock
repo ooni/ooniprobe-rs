@@ -2046,7 +2046,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "url",
  "webpki-root-certs",
  "wreq",
  "wreq-util",

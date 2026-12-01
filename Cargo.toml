@@ -13,7 +13,6 @@ version = "0.1.0"
 edition = "2021"
 
 [workspace.dependencies]
-ooniprobe-experiments = { version = "0.1.0", path = "./ooniprobe-experiments" }
 ooniprobe-services = { version = "0.1.0", path = "./ooniprobe-services" }
 ooniauth-core = { git = "https://github.com/ooni/userauth", rev = "9fe8a0d" }
 rand = "0.10"
@@ -22,17 +21,14 @@ thiserror = "2.0.12"
 serde = { version = "1.0.216", features = ["serde_derive"] }
 serde_json = "1.0.133"
 tokio = { version = "1.42.0", features = ["full"] }
-url = "2.5.4"
 bytes = "1.9.0"
 http-body-util = "0.1.2"
 http = "1.2.0"
-pin-project = "1"
 hyper-util = { version = "0.1.10", features = ["http1", "http2", "tokio"] }
 wreq = { version = "6.0.0-rc.28", features = ["webpki-roots", "query", "socks"] }
 wreq-util = "3.0.0-rc.10"
 webpki-root-certs = "1.0.6"
 reqwest = { version = "0.13", features = ["query", "socks"] }
-quanta = "0.12.4"
 base64 = "0.22.1"
 mime = "0.3.17"
 encoding_rs = "0.8.35"
