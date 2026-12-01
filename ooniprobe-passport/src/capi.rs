@@ -49,10 +49,12 @@ impl ClientResponse {
 }
 
 fn into_c_string(s: String) -> *mut c_char {
-    match CString::new(s) {
-        Ok(value) => value.into_raw(),
-        Err(_) => ptr::null_mut(),
-    }
+    let value = CString::new(s).unwrap_or_else(|e| {
+        let mut bytes = e.into_vec();
+        bytes.retain(|&b| b != 0);
+        CString::new(bytes).expect("NUL bytes were removed")
+    });
+    value.into_raw()
 }
 
 unsafe fn c_string_to_owned(ptr: *const c_char) -> Option<String> {
@@ -583,6 +585,43 @@ mod tests {
     fn c_string_to_owned_rejects_non_utf8() {
         let non_utf8 = CString::new(vec![b'f', 0xff]).unwrap();
         assert_eq!(unsafe { c_string_to_owned(non_utf8.as_ptr()) }, None);
+    }
+
+    #[test]
+    fn into_c_string_round_trips() {
+        let ptr = into_c_string("hello".to_string());
+        assert_eq!(unsafe { read_field(ptr) }.as_deref(), Some("hello"));
+        drop(unsafe { CString::from_raw(ptr) });
+    }
+
+    #[test]
+    fn into_c_string_drops_nul_bytes() {
+        let ptr = into_c_string("bad\0input".to_string());
+        assert!(!ptr.is_null());
+        assert_eq!(unsafe { read_field(ptr) }.as_deref(), Some("badinput"));
+        drop(unsafe { CString::from_raw(ptr) });
+    }
+
+    #[test]
+    fn client_response_err_with_nul_still_sets_error() {
+        let response = ClientResponse::err("bad\0input".to_string());
+        let error = unsafe { read_field(response.error) };
+        let json = unsafe { read_field(response.json) };
+        unsafe { client_response_free(response) };
+
+        assert!(json.is_none());
+        assert_eq!(error.as_deref(), Some("badinput"));
+    }
+
+    #[test]
+    fn client_response_ok_sets_only_json() {
+        let response = ClientResponse::ok("{}".to_string());
+        let error = unsafe { read_field(response.error) };
+        let json = unsafe { read_field(response.json) };
+        unsafe { client_response_free(response) };
+
+        assert!(error.is_none());
+        assert_eq!(json.as_deref(), Some("{}"));
     }
 
     #[test]
