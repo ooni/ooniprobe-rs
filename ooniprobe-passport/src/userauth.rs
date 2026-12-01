@@ -2,13 +2,13 @@ use std::ops::Range;
 
 use base64::prelude::BASE64_STANDARD;
 use base64::Engine;
-use bincode::{self, Options};
 use cmz::{cmz_group_init_with, CMZCredential};
 use curve25519_dalek::ristretto::RistrettoPoint as G;
 use ooniauth_core::{
     registration::UserAuthCredential,
     submit::{digest_point, submit_measurement_hash},
 };
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::Sha512;
 
@@ -101,19 +101,26 @@ fn init_cmz() {
     cmz_group_init_with(|| G::hash_from_bytes::<Sha512>(b"CMZ Generator A"));
 }
 
+fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
+    let (value, rest) = postcard::take_from_bytes::<T>(bytes).map_err(|e| e.to_string())?;
+    if !rest.is_empty() {
+        return Err(format!("{} unexpected trailing bytes", rest.len()));
+    }
+    Ok(value)
+}
+
 fn decode_public_params(public_params: &str) -> Result<PublicParameters, OoniError> {
     init_cmz();
     let raw = b64_decode(public_params)?;
-    bincode::deserialize(&raw).map_err(Into::into)
+    decode(&raw).map_err(OoniError::BinaryDecodeError)
 }
 
 fn decode_credential_bytes(bytes: &[u8]) -> Result<UserAuthCredential, OoniError> {
-    bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .with_limit(bytes.len() as u64)
-        .reject_trailing_bytes()
-        .deserialize(bytes)
-        .map_err(Into::into)
+    decode(bytes).map_err(OoniError::BinaryDecodeError)
+}
+
+fn encode_credential(credential: &UserAuthCredential) -> Result<String, OoniError> {
+    Ok(b64_encode(&postcard::to_allocvec(credential)?))
 }
 
 fn decode_credential(credential: &str) -> Result<UserAuthCredential, OoniError> {
@@ -144,7 +151,7 @@ pub fn userauth_migrate_credential(
         .ok_or(OoniError::InvalidCredential(String::from(
             "invalid credential",
         )))?;
-    Ok(b64_encode(&bincode::serialize(migrated)?))
+    encode_credential(migrated)
 }
 
 pub fn get_probe_id(
@@ -224,9 +231,7 @@ pub fn userauth_register(
     let resp: RegistrationResponse = serde_json::from_str(body_text)?;
 
     let reply_bytes = b64_decode(&resp.credential_sign_response)?;
-    let reply = bincode::deserialize::<ooniauth_core::registration::open_registration::Reply>(
-        &reply_bytes,
-    )?;
+    let reply = ooniauth_core::registration::open_registration::Reply::try_from(&reply_bytes[..])?;
 
     // handle API response in user state
     user_state.handle_response(reg_state, reply)?;
@@ -238,10 +243,8 @@ pub fn userauth_register(
         )))?;
 
     // serialize the full credential object so the caller can store it
-    let cred_bytes = bincode::serialize(credential)?;
-
     Ok(CredentialResult {
-        credential: Some(b64_encode(&cred_bytes)),
+        credential: Some(encode_credential(credential)?),
         response,
     })
 }
@@ -353,7 +356,7 @@ pub fn userauth_submit(
     };
 
     let reply_bytes = b64_decode(&submit_b64)?;
-    let reply = bincode::deserialize::<ooniauth_core::submit::submit::Reply>(&reply_bytes)?;
+    let reply = ooniauth_core::submit::submit::Reply::try_from(&reply_bytes[..])?;
 
     // handle API response in user state
     user_state.handle_submit_response(submit_state, reply)?;
@@ -365,10 +368,8 @@ pub fn userauth_submit(
         )))?;
 
     // serialize the full credential object so the caller can store it
-    let cred_bytes = bincode::serialize(credential)?;
-
     Ok(CredentialResult {
-        credential: Some(b64_encode(&cred_bytes)),
+        credential: Some(encode_credential(credential)?),
         response,
     })
 }
@@ -376,9 +377,9 @@ pub fn userauth_submit(
 #[cfg(test)]
 mod tests {
     use super::{
-        b64_decode, b64_encode, decode_credential, decode_credential_bytes, decode_public_params,
-        init_cmz, protocol_version, userauth_migrate_credential, with_protocol_version, KeyValue,
-        G, PROTOCOL_VERSION_HEADER, VERSION,
+        b64_decode, b64_encode, decode, decode_credential, decode_credential_bytes,
+        decode_public_params, init_cmz, protocol_version, userauth_migrate_credential,
+        with_protocol_version, KeyValue, G, PROTOCOL_VERSION_HEADER, VERSION,
     };
 
     use crate::errors::OoniError;
@@ -415,10 +416,13 @@ mod tests {
     }
 
     fn public_params(server: &ServerState) -> String {
+        b64_encode(&postcard::to_allocvec(&server.public_parameters()).unwrap())
+    }
+
+    fn legacy_public_params(server: &ServerState) -> String {
         b64_encode(&bincode::serialize(&server.public_parameters()).unwrap())
     }
 
-    // The legacy fixture credential, migrated and encoded as bincode bytes.
     fn migrated_credential_bytes() -> Vec<u8> {
         let migrated =
             userauth_migrate_credential(LEGACY_CREDENTIAL.to_string(), public_params(&server()))
@@ -493,10 +497,23 @@ mod tests {
     }
 
     #[test]
+    fn decode_public_params_rejects_legacy_bincode() {
+        assert!(decode_public_params(&legacy_public_params(&server())).is_err());
+    }
+
+    #[test]
+    fn decode_rejects_extra_bytes() {
+        let mut bytes = postcard::to_allocvec(&7u32).unwrap();
+        assert_eq!(decode::<u32>(&bytes), Ok(7));
+        bytes.push(0);
+        assert!(decode::<u32>(&bytes).is_err());
+    }
+
+    #[test]
     fn decode_credential_bytes_round_trips() {
         let bytes = migrated_credential_bytes();
         let credential = decode_credential_bytes(&bytes).unwrap();
-        assert_eq!(bincode::serialize(&credential).unwrap(), bytes);
+        assert_eq!(postcard::to_allocvec(&credential).unwrap(), bytes);
     }
 
     #[test]
@@ -516,24 +533,6 @@ mod tests {
     }
 
     #[test]
-    fn decode_credential_bytes_rejects_huge_length() {
-        // The public key's list of points is stored with a u64 length prefix
-        // of 3. Claiming a huge length must fail cleanly, not try to allocate
-        // that much.
-        let mut bytes = migrated_credential_bytes();
-        let prefix = 3u64.to_le_bytes();
-        let at = bytes
-            .windows(prefix.len())
-            .position(|w| w == prefix)
-            .expect("credential should contain the length prefix");
-        bytes[at..at + prefix.len()].copy_from_slice(&u64::MAX.to_le_bytes());
-        assert!(matches!(
-            decode_credential_bytes(&bytes),
-            Err(OoniError::BinaryDecodeError(_))
-        ));
-    }
-
-    #[test]
     fn decode_credential_rejects_invalid_input() {
         assert!(matches!(
             decode_credential("not base64!"),
@@ -549,6 +548,13 @@ mod tests {
     fn decode_credential_rejects_legacy_format() {
         server();
         assert!(decode_credential(&LEGACY_CREDENTIAL.to_string()).is_err());
+    }
+
+    #[test]
+    fn decode_credential_rejects_bincode_encoding() {
+        let credential = decode_credential_bytes(&migrated_credential_bytes()).unwrap();
+        let bincode = b64_encode(&bincode::serialize(&credential).unwrap());
+        assert!(decode_credential(&bincode).is_err());
     }
 
     #[test]
@@ -632,7 +638,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs api.dev.ooni.io to run an ooniauth-py release built on cmz 0.4"]
     fn userauth_register_works_with_public_params() {
         let url = format!("{BASE_URL}/api/v1/sign_credential");
 
@@ -667,7 +672,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs api.dev.ooni.io to run an ooniauth-py release built on cmz 0.4"]
     fn userauth_submit_works_with_mock_measurement() {
         let public_params = "AdqzxWc0xFMFlXygX+KfKxRGy6EEOgukeGokXmfsBA0QAUiqSrbV636keUJkvV8SfGpuD3P1sqor6w6jlTZxUIN6AwAAAAAAAADK2ygnqfhicm2pXO8Tu73Pu4AhHrJExfG1rW8uLk1UfQzxKzdpwnhmUx7qsdD9yXoy3J1B4Bh4OXMan2VfTPJVvs7JmVFr3V6iSqgoV1+RJfgQZXq5WB9439tng+4bUWs=".to_string();
         let manifest_version = "TjxIhQyJHRZsqmidU_coSEl2dZUiBGvL".to_string();

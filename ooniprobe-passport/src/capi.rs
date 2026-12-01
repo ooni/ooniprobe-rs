@@ -803,7 +803,7 @@ mod tests {
 
         let saved: ServerState =
             bincode::deserialize(&BASE64_STANDARD.decode(LEGACY_SERVER).unwrap()).unwrap();
-        let pp = bincode::serialize(&saved.public_parameters()).unwrap();
+        let pp = postcard::to_allocvec(&saved.public_parameters()).unwrap();
         let credential = CString::new(LEGACY_CREDENTIAL).unwrap();
         let public_params = CString::new(BASE64_STANDARD.encode(pp)).unwrap();
 
