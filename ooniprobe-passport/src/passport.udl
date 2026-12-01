@@ -60,6 +60,12 @@ namespace ooniprobe {
         string probe_cc
     );
 
+    [Throws=OoniError]
+    string userauth_migrate_credential(
+        string credential,
+        string public_params
+    );
+
     string protocol_version();
 };
 

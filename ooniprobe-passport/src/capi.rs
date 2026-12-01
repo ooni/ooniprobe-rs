@@ -6,6 +6,7 @@ use serde_json::json;
 use crate::client::KeyValue;
 use crate::userauth::{
     get_probe_id as get_probe_id_impl, protocol_version as protocol_version_impl,
+    userauth_migrate_credential as userauth_migrate_credential_impl,
     userauth_register as userauth_register_impl, userauth_submit as userauth_submit_impl,
     CredentialConfig,
 };
@@ -192,6 +193,28 @@ pub unsafe extern "C" fn get_probe_id(
     match get_probe_id_impl(credential_b64, probe_asn, probe_cc) {
         Ok(result) => {
             let payload = json!({ "probe_id": result.probe_id });
+            ClientResponse::ok(payload.to_string())
+        }
+        Err(e) => ClientResponse::err(e.to_string()),
+    }
+}
+
+/// Convert a stored credential to the current format.
+#[no_mangle]
+pub unsafe extern "C" fn userauth_migrate_credential(
+    credential: *const c_char,
+    public_params: *const c_char,
+) -> ClientResponse {
+    let (Some(credential), Some(public_params)) = (
+        c_string_to_owned(credential),
+        c_string_to_owned(public_params),
+    ) else {
+        return ClientResponse::err("null or invalid input".to_string());
+    };
+
+    match userauth_migrate_credential_impl(credential, public_params) {
+        Ok(credential) => {
+            let payload = json!({ "credential": credential });
             ClientResponse::ok(payload.to_string())
         }
         Err(e) => ClientResponse::err(e.to_string()),
@@ -700,6 +723,64 @@ mod tests {
 
         assert!(json.is_none(), "json should be null on error");
         assert_eq!(error.as_deref(), Some("null or invalid input"));
+    }
+
+    #[test]
+    fn migrate_credential_with_null_input_returns_error() {
+        let public_params = CString::new(PUBLIC_PARAMS).unwrap();
+
+        let response = unsafe { userauth_migrate_credential(ptr::null(), public_params.as_ptr()) };
+        let error = unsafe { read_field(response.error) };
+        let json = unsafe { read_field(response.json) };
+        unsafe { client_response_free(response) };
+
+        assert!(json.is_none(), "json should be null on error");
+        assert_eq!(error.as_deref(), Some("null or invalid input"));
+    }
+
+    #[test]
+    fn migrate_credential_with_invalid_credential_returns_error() {
+        let credential = CString::new("not-valid-base64-!!!").unwrap();
+        let public_params = CString::new(PUBLIC_PARAMS).unwrap();
+
+        let response =
+            unsafe { userauth_migrate_credential(credential.as_ptr(), public_params.as_ptr()) };
+        let error = unsafe { read_field(response.error) };
+        let json = unsafe { read_field(response.json) };
+        unsafe { client_response_free(response) };
+
+        assert!(json.is_none(), "json should be null on error");
+        assert!(
+            error.is_some(),
+            "expected an error for an invalid credential"
+        );
+    }
+
+    #[test]
+    fn migrate_credential_returns_json_with_credential() {
+        use base64::prelude::{Engine, BASE64_STANDARD};
+        use ooniauth_core::ServerState;
+
+        // Test-only keys and an old-format credential; see tests/fixtures/README.md.
+        let saved: ServerState =
+            bincode::deserialize(include_bytes!("../tests/fixtures/legacy-server.bincode"))
+                .unwrap();
+        let pp = bincode::serialize(&saved.public_parameters()).unwrap();
+        let credential = CString::new(BASE64_STANDARD.encode(include_bytes!(
+            "../tests/fixtures/legacy-credential.bincode"
+        )))
+        .unwrap();
+        let public_params = CString::new(BASE64_STANDARD.encode(pp)).unwrap();
+
+        let response =
+            unsafe { userauth_migrate_credential(credential.as_ptr(), public_params.as_ptr()) };
+        let error = unsafe { read_field(response.error) };
+        let json = unsafe { read_field(response.json) };
+        unsafe { client_response_free(response) };
+
+        assert!(error.is_none(), "unexpected error: {error:?}");
+        let value: serde_json::Value = serde_json::from_str(&json.unwrap()).unwrap();
+        assert!(value["credential"].as_str().is_some_and(|c| !c.is_empty()));
     }
 
     #[test]
