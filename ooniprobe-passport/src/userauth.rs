@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use base64::prelude::BASE64_STANDARD;
 use base64::Engine;
-use bincode;
-use cmz::cmz_group_init;
+use bincode::{self, Options};
+use cmz::{cmz_group_init_with, CMZCredential};
 use curve25519_dalek::ristretto::RistrettoPoint as G;
 use ooniauth_core::{
     registration::UserAuthCredential,
@@ -97,15 +97,54 @@ fn b64_decode(s: &str) -> Result<Vec<u8>, OoniError> {
     BASE64_STANDARD.decode(s).map_err(Into::into)
 }
 
+fn init_cmz() {
+    cmz_group_init_with(|| G::hash_from_bytes::<Sha512>(b"CMZ Generator A"));
+}
+
 fn decode_public_params(public_params: &str) -> Result<PublicParameters, OoniError> {
-    cmz_group_init(G::hash_from_bytes::<Sha512>(b"CMZ Generator A"));
+    init_cmz();
     let raw = b64_decode(public_params)?;
     bincode::deserialize(&raw).map_err(Into::into)
 }
 
+fn decode_credential_bytes(bytes: &[u8]) -> Result<UserAuthCredential, OoniError> {
+    bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .with_limit(bytes.len() as u64)
+        .reject_trailing_bytes()
+        .deserialize(bytes)
+        .map_err(Into::into)
+}
+
 fn decode_credential(credential: &str) -> Result<UserAuthCredential, OoniError> {
+    init_cmz();
     let cred_bytes = b64_decode(credential)?;
-    bincode::deserialize(&cred_bytes).map_err(Into::into)
+    decode_credential_bytes(&cred_bytes)
+}
+
+pub fn userauth_migrate_credential(
+    credential: String,
+    public_params: String,
+) -> Result<String, OoniError> {
+    let pp = decode_public_params(&public_params)?;
+    let bytes = b64_decode(&credential)?;
+
+    if let Ok(current) = decode_credential_bytes(&bytes) {
+        if current.get_pubkey() == &pp {
+            return Ok(credential);
+        }
+    }
+
+    let mut user_state = ooniauth_core::UserState::new(pp);
+    user_state
+        .load_legacy_credential(&bytes)
+        .map_err(|e| OoniError::InvalidCredential(e.to_string()))?;
+    let migrated = user_state
+        .get_credential()
+        .ok_or(OoniError::InvalidCredential(String::from(
+            "invalid credential",
+        )))?;
+    Ok(b64_encode(&bincode::serialize(migrated)?))
 }
 
 pub fn get_probe_id(
@@ -148,7 +187,7 @@ pub fn userauth_register(
     let mut user_state = ooniauth_core::UserState::new(pp);
 
     // prepare registration request
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let (reg_request, reg_state) = user_state.request(&mut rng)?;
     let raw_bytes = reg_request.as_bytes();
     let request_payload = b64_encode(&raw_bytes);
@@ -230,7 +269,7 @@ pub fn userauth_submit(
             let measurement_hash = submit_measurement_hash(content.as_bytes());
 
             // Create submit request
-            let mut rng = rand::thread_rng();
+            let mut rng = rand::rng();
             let ((submit_request, submit_state), probe_id) = user_state.submit_request(
                 &mut rng,
                 probe_cc.clone(),
@@ -337,10 +376,19 @@ pub fn userauth_submit(
 #[cfg(test)]
 mod tests {
     use super::{
-        protocol_version, with_protocol_version, KeyValue, PROTOCOL_VERSION_HEADER, VERSION,
+        b64_decode, b64_encode, decode_credential, decode_credential_bytes, decode_public_params,
+        init_cmz, protocol_version, userauth_migrate_credential, with_protocol_version, KeyValue,
+        G, PROTOCOL_VERSION_HEADER, VERSION,
     };
+
+    use crate::errors::OoniError;
     use crate::get_probe_id;
+    use crate::legacy_fixtures::{LEGACY_CREDENTIAL, LEGACY_SERVER};
     use crate::userauth::{userauth_register, userauth_submit, CredentialConfig, ParamRange};
+    use cmz::CMZCredential;
+    use ooniauth_core::submit::submit_measurement_hash;
+    use ooniauth_core::{scalar_u32, ServerState, UserState};
+    use sha2::Sha512;
 
     const BASE_URL: &str = "https://api.dev.ooni.io";
 
@@ -358,6 +406,24 @@ mod tests {
             .filter(|h| h.key.eq_ignore_ascii_case(PROTOCOL_VERSION_HEADER))
             .map(|h| h.value.clone())
             .collect()
+    }
+
+    fn server() -> ServerState {
+        init_cmz();
+        let saved: ServerState = bincode::deserialize(&b64_decode(LEGACY_SERVER).unwrap()).unwrap();
+        ServerState::from_creds(saved.secret_key_ref().clone(), saved.public_parameters())
+    }
+
+    fn public_params(server: &ServerState) -> String {
+        b64_encode(&bincode::serialize(&server.public_parameters()).unwrap())
+    }
+
+    // The legacy fixture credential, migrated and encoded as bincode bytes.
+    fn migrated_credential_bytes() -> Vec<u8> {
+        let migrated =
+            userauth_migrate_credential(LEGACY_CREDENTIAL.to_string(), public_params(&server()))
+                .unwrap();
+        b64_decode(&migrated).unwrap()
     }
 
     #[test]
@@ -389,6 +455,176 @@ mod tests {
     }
 
     #[test]
+    fn b64_round_trips() {
+        let bytes = b"\x00\x01passport\xff";
+        assert_eq!(b64_decode(&b64_encode(bytes)).unwrap(), bytes);
+    }
+
+    #[test]
+    fn b64_decode_rejects_invalid_base64() {
+        assert!(matches!(
+            b64_decode("not base64!"),
+            Err(OoniError::Base64DecodeError(_))
+        ));
+    }
+
+    #[test]
+    fn init_cmz_uses_userauth_generator() {
+        init_cmz();
+        assert_eq!(
+            cmz::cmz_basepoints::<G>().A(),
+            G::hash_from_bytes::<Sha512>(b"CMZ Generator A")
+        );
+    }
+
+    #[test]
+    fn decode_public_params_reads_server_params() {
+        let server = server();
+        let pp = decode_public_params(&public_params(&server)).unwrap();
+        assert!(pp == server.public_parameters());
+    }
+
+    #[test]
+    fn decode_public_params_rejects_garbage() {
+        assert!(matches!(
+            decode_public_params(&b64_encode(b"garbage")),
+            Err(OoniError::BinaryDecodeError(_))
+        ));
+    }
+
+    #[test]
+    fn decode_credential_bytes_round_trips() {
+        let bytes = migrated_credential_bytes();
+        let credential = decode_credential_bytes(&bytes).unwrap();
+        assert_eq!(bincode::serialize(&credential).unwrap(), bytes);
+    }
+
+    #[test]
+    fn decode_credential_bytes_rejects_extra_bytes() {
+        let mut bytes = migrated_credential_bytes();
+        bytes.push(0);
+        assert!(matches!(
+            decode_credential_bytes(&bytes),
+            Err(OoniError::BinaryDecodeError(_))
+        ));
+    }
+
+    #[test]
+    fn decode_credential_bytes_rejects_truncated_input() {
+        let bytes = migrated_credential_bytes();
+        assert!(decode_credential_bytes(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn decode_credential_bytes_rejects_huge_length() {
+        // The public key's list of points is stored with a u64 length prefix
+        // of 3. Claiming a huge length must fail cleanly, not try to allocate
+        // that much.
+        let mut bytes = migrated_credential_bytes();
+        let prefix = 3u64.to_le_bytes();
+        let at = bytes
+            .windows(prefix.len())
+            .position(|w| w == prefix)
+            .expect("credential should contain the length prefix");
+        bytes[at..at + prefix.len()].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(matches!(
+            decode_credential_bytes(&bytes),
+            Err(OoniError::BinaryDecodeError(_))
+        ));
+    }
+
+    #[test]
+    fn decode_credential_rejects_invalid_input() {
+        assert!(matches!(
+            decode_credential("not base64!"),
+            Err(OoniError::Base64DecodeError(_))
+        ));
+        assert!(matches!(
+            decode_credential(&b64_encode(b"garbage")),
+            Err(OoniError::BinaryDecodeError(_))
+        ));
+    }
+
+    #[test]
+    fn decode_credential_rejects_legacy_format() {
+        server();
+        assert!(decode_credential(&LEGACY_CREDENTIAL.to_string()).is_err());
+    }
+
+    #[test]
+    fn migrate_credential_converts_legacy_credential() {
+        let server = server();
+        let migrated =
+            userauth_migrate_credential(LEGACY_CREDENTIAL.to_string(), public_params(&server))
+                .expect("legacy credential should migrate");
+
+        assert_ne!(migrated, LEGACY_CREDENTIAL.to_string());
+        let credential = decode_credential(&migrated).expect("migrated credential should decode");
+        credential
+            .verify_MAC(server.secret_key_ref())
+            .expect("migrated credential should still be valid for the issuer");
+    }
+
+    #[test]
+    fn migrate_credential_returns_current_credential_unchanged() {
+        let server = server();
+        let pp = public_params(&server);
+        let once = userauth_migrate_credential(LEGACY_CREDENTIAL.to_string(), pp.clone()).unwrap();
+        let twice = userauth_migrate_credential(once.clone(), pp).unwrap();
+        assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn migrate_credential_rejects_wrong_public_params() {
+        init_cmz();
+        let other = ServerState::new(&mut rand::rng());
+        let result =
+            userauth_migrate_credential(LEGACY_CREDENTIAL.to_string(), public_params(&other));
+        assert!(matches!(result, Err(OoniError::InvalidCredential(_))));
+    }
+
+    #[test]
+    fn migrate_credential_rejects_invalid_input() {
+        let pp = public_params(&server());
+        assert!(matches!(
+            userauth_migrate_credential("not base64!".into(), pp.clone()),
+            Err(OoniError::Base64DecodeError(_))
+        ));
+        assert!(matches!(
+            userauth_migrate_credential(b64_encode(b"garbage"), pp),
+            Err(OoniError::InvalidCredential(_))
+        ));
+    }
+
+    #[test]
+    fn get_probe_id_matches_upstream() {
+        let server = server();
+        let migrated =
+            userauth_migrate_credential(LEGACY_CREDENTIAL.to_string(), public_params(&server))
+                .unwrap();
+        let credential = decode_credential(&migrated).unwrap();
+        let age = scalar_u32(credential.age.as_ref().unwrap()).unwrap();
+        let count = scalar_u32(credential.measurement_count.as_ref().unwrap()).unwrap();
+
+        let mut user = UserState::new(server.public_parameters());
+        user.set_credential(credential);
+        let hash = submit_measurement_hash(b"probe id test");
+        let (_, upstream_id) = user
+            .submit_request(
+                &mut rand::rng(),
+                "US".into(),
+                "AS1234".into(),
+                &hash,
+                age - 30..age + 1,
+                count..count + 100,
+            )
+            .unwrap();
+
+        let ours = get_probe_id(migrated, "AS1234".into(), "US".into()).unwrap();
+        assert_eq!(ours.probe_id, hex::encode(upstream_id));
+    }
+
+    #[test]
     fn protocol_version_matches_ooniauth_core() {
         let version = protocol_version();
         assert!(!version.is_empty(), "protocol version must not be empty");
@@ -396,6 +632,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs api.dev.ooni.io to run an ooniauth-py release built on cmz 0.4"]
     fn userauth_register_works_with_public_params() {
         let url = format!("{BASE_URL}/api/v1/sign_credential");
 
@@ -430,6 +667,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs api.dev.ooni.io to run an ooniauth-py release built on cmz 0.4"]
     fn userauth_submit_works_with_mock_measurement() {
         let public_params = "AdqzxWc0xFMFlXygX+KfKxRGy6EEOgukeGokXmfsBA0QAUiqSrbV636keUJkvV8SfGpuD3P1sqor6w6jlTZxUIN6AwAAAAAAAADK2ygnqfhicm2pXO8Tu73Pu4AhHrJExfG1rW8uLk1UfQzxKzdpwnhmUx7qsdD9yXoy3J1B4Bh4OXMan2VfTPJVvs7JmVFr3V6iSqgoV1+RJfgQZXq5WB9439tng+4bUWs=".to_string();
         let manifest_version = "TjxIhQyJHRZsqmidU_coSEl2dZUiBGvL".to_string();
