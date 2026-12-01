@@ -3,6 +3,10 @@ pub mod client;
 pub mod errors;
 pub mod userauth;
 
+#[cfg(test)]
+#[path = "../tests/fixtures/legacy.rs"]
+mod legacy_fixtures;
+
 pub use client::{client_get, client_post, client_put, HttpResponse, KeyValue};
 pub use errors::OoniError;
 pub use userauth::{

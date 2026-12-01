@@ -758,18 +758,14 @@ mod tests {
 
     #[test]
     fn migrate_credential_returns_json_with_credential() {
+        use crate::legacy_fixtures::{LEGACY_CREDENTIAL, LEGACY_SERVER};
         use base64::prelude::{Engine, BASE64_STANDARD};
         use ooniauth_core::ServerState;
 
-        // Test-only keys and an old-format credential; see tests/fixtures/README.md.
         let saved: ServerState =
-            bincode::deserialize(include_bytes!("../tests/fixtures/legacy-server.bincode"))
-                .unwrap();
+            bincode::deserialize(&BASE64_STANDARD.decode(LEGACY_SERVER).unwrap()).unwrap();
         let pp = bincode::serialize(&saved.public_parameters()).unwrap();
-        let credential = CString::new(BASE64_STANDARD.encode(include_bytes!(
-            "../tests/fixtures/legacy-credential.bincode"
-        )))
-        .unwrap();
+        let credential = CString::new(LEGACY_CREDENTIAL).unwrap();
         let public_params = CString::new(BASE64_STANDARD.encode(pp)).unwrap();
 
         let response =
