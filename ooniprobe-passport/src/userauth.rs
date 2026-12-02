@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use base64::prelude::BASE64_STANDARD;
 use base64::Engine;
+use bincode::Options;
 use cmz::{cmz_group_init_with, CMZCredential};
 use curve25519_dalek::ristretto::RistrettoPoint as G;
 use ooniauth_core::{
@@ -109,10 +110,25 @@ fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
     Ok(value)
 }
 
+fn decode_legacy<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
+    bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .with_limit(bytes.len() as u64)
+        .reject_trailing_bytes()
+        .deserialize(bytes)
+        .map_err(|e| e.to_string())
+}
+
 fn decode_public_params(public_params: &str) -> Result<PublicParameters, OoniError> {
     init_cmz();
     let raw = b64_decode(public_params)?;
-    decode(&raw).map_err(OoniError::BinaryDecodeError)
+    decode(&raw).or_else(|postcard_err| {
+        decode_legacy(&raw).map_err(|bincode_err| {
+            OoniError::BinaryDecodeError(format!(
+                "not valid postcard ({postcard_err}) or legacy bincode ({bincode_err})"
+            ))
+        })
+    })
 }
 
 fn decode_credential_bytes(bytes: &[u8]) -> Result<UserAuthCredential, OoniError> {
@@ -377,9 +393,9 @@ pub fn userauth_submit(
 #[cfg(test)]
 mod tests {
     use super::{
-        b64_decode, b64_encode, decode, decode_credential, decode_credential_bytes,
+        b64_decode, b64_encode, decode, decode_credential, decode_credential_bytes, decode_legacy,
         decode_public_params, init_cmz, protocol_version, userauth_migrate_credential,
-        with_protocol_version, KeyValue, G, PROTOCOL_VERSION_HEADER, VERSION,
+        with_protocol_version, KeyValue, PublicParameters, G, PROTOCOL_VERSION_HEADER, VERSION,
     };
 
     use crate::errors::OoniError;
@@ -497,8 +513,53 @@ mod tests {
     }
 
     #[test]
-    fn decode_public_params_rejects_legacy_bincode() {
-        assert!(decode_public_params(&legacy_public_params(&server())).is_err());
+    fn decode_public_params_accepts_legacy_bincode() {
+        let server = server();
+        let pp = decode_public_params(&legacy_public_params(&server)).unwrap();
+        assert!(pp == server.public_parameters());
+    }
+
+    #[test]
+    fn decode_public_params_reports_both_errors() {
+        match decode_public_params(&b64_encode(b"garbage")) {
+            Err(OoniError::BinaryDecodeError(msg)) => {
+                assert!(msg.contains("postcard") && msg.contains("bincode"), "{msg}")
+            }
+            other => panic!("expected a decode error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn decode_legacy_rejects_extra_bytes() {
+        let mut bytes = bincode::serialize(&7u32).unwrap();
+        assert_eq!(decode_legacy::<u32>(&bytes), Ok(7));
+        bytes.push(0);
+        assert!(decode_legacy::<u32>(&bytes).is_err());
+    }
+
+    #[test]
+    fn decode_legacy_rejects_huge_length() {
+        // Bincode public parameters store their list of points with a u64
+        // length prefix of 3.
+        let mut bytes = b64_decode(&legacy_public_params(&server())).unwrap();
+        let prefix = 3u64.to_le_bytes();
+        let at = bytes
+            .windows(prefix.len())
+            .position(|w| w == prefix)
+            .expect("public parameters should contain the length prefix");
+        bytes[at..at + prefix.len()].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(decode_legacy::<PublicParameters>(&bytes).is_err());
+    }
+
+    #[test]
+    fn migrate_credential_accepts_legacy_public_params() {
+        let server = server();
+        let migrated = userauth_migrate_credential(
+            LEGACY_CREDENTIAL.to_string(),
+            legacy_public_params(&server),
+        )
+        .expect("old-format public parameters should still work");
+        assert!(decode_credential(&migrated).is_ok());
     }
 
     #[test]
