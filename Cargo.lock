@@ -1989,8 +1989,8 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ooniauth-core"
-version = "0.1.0"
-source = "git+https://github.com/ooni/userauth?rev=9fe8a0d#9fe8a0d08b71d8cb5140b758a0578b9249d67104"
+version = "0.2.0"
+source = "git+https://github.com/ooni/userauth?rev=c61b339#c61b339f571b53bdee2a0746ee3e9eca09cb4954"
 dependencies = [
  "bincode",
  "chrono",
