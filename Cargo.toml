@@ -14,9 +14,10 @@ edition = "2021"
 
 [workspace.dependencies]
 ooniprobe-services = { version = "0.1.0", path = "./ooniprobe-services" }
-ooniauth-core = { git = "https://github.com/ooni/userauth", rev = "9fe8a0d" }
+ooniauth-core = { git = "https://github.com/ooni/userauth", rev = "c61b339" }
 rand = "0.10"
 bincode = "1"
+postcard = { version = "1", features = ["alloc"] }
 thiserror = "2.0.12"
 serde = { version = "1.0.216", features = ["serde_derive"] }
 serde_json = "1.0.133"

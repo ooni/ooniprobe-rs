@@ -48,8 +48,8 @@ impl From<base64::DecodeError> for OoniError {
     }
 }
 
-impl From<bincode::Error> for OoniError {
-    fn from(e: bincode::Error) -> Self {
+impl From<postcard::Error> for OoniError {
+    fn from(e: postcard::Error) -> Self {
         OoniError::BinaryDecodeError(e.to_string())
     }
 }
@@ -122,8 +122,8 @@ mod tests {
     }
 
     #[test]
-    fn bincode_error_maps_to_binary_decode_error() {
-        let e = bincode::deserialize::<u64>(&[1]).unwrap_err();
+    fn postcard_error_maps_to_binary_decode_error() {
+        let e = postcard::from_bytes::<u64>(&[]).unwrap_err();
         assert!(matches!(
             OoniError::from(e),
             OoniError::BinaryDecodeError(_)
