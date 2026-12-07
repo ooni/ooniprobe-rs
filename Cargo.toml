@@ -50,3 +50,11 @@ time = { version = "0.3", features = ["std"] }
 cmz = { version = "0.2" }
 curve25519-dalek = { version = "4", features = ["digest", "group", "rand_core", "serde"] }
 sha2 = "0.10.9"
+
+[profile.small]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
